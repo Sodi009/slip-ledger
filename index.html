@@ -144,7 +144,9 @@ function sheet(){
  <label class="fld amount"><span>Amount</span><input id="e_amt" type="number" step="0.01" inputmode="decimal" value="${e.amount||""}" placeholder="฿ 0.00"></label>
  <button class="save" data-act="save">Save changes</button>${e.isNew?"":'<button class="del" data-act="del">Delete entry</button>'}</div>`;
 }
+function ensureMonth(){let ms=months();if(!ms.includes(curMonth()))ms=[curMonth(),...ms];if(!S.month||(S.month==="all"&&S.tab==="home"))S.month=ms[0]}
 function render(){
+ ensureMonth();
  $("app").innerHTML={home,slips,summary}[S.tab]();
  const T=[["home","🏠","Home"],["slips","📄","Slips"],["add","⊕","Add"],["summary","◔","Summary"]];
  $("nav").innerHTML=T.map(([k,i,n])=>`<button class="${S.tab===k?"on":""}" data-act="${k==="add"?"add":"tab"}" data-t="${k}"><b>${i}</b>${n}</button>`).join("");
@@ -175,7 +177,7 @@ $("f").onchange=e=>{if(e.target.files.length)run([...e.target.files]);e.target.v
 
 function catFor(n){if(learned[n])return learned[n];for(const[r,c]of RULES)if(r.test(n))return c;return "Other"}
 function parse(raw,f){
- const t=raw.replace(/(?<=[\u0E00-\u0E7F])[ \t]+(?=[\u0E00-\u0E7F.])/g,"");
+ const t=raw.replace(/([\u0E00-\u0E7F])[ \t]+(?=[\u0E00-\u0E7F.])/g,"$1");
  let amount=0,m=t.match(/(?:จำนวน|Amount)[^\d\n]{0,12}([\d,]+\.\d{2})/i)||t.match(/([\d,]{1,9}\.\d{2})/);
  if(m)amount=parseFloat(m[1].replace(/,/g,""));
  let date="",time="";
