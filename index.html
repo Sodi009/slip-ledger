@@ -49,6 +49,7 @@ button,select,input{font:inherit;color:inherit}
 .fld.amount input{font-size:30px;font-weight:700}
 .save{width:100%;border:0;border-radius:24px;background:var(--acc);color:#fff;padding:14px;font-weight:600;margin-top:10px}
 .del{width:100%;background:none;border:0;color:#c0453a;padding:14px}
+.bub{padding:10px 14px;border-radius:18px;margin:8px 0;max-width:90%;line-height:1.45}.me{background:var(--pill);margin-left:auto}.bot{background:var(--card);border:1px solid var(--line)}.chip{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
 .empty{text-align:center;color:var(--mute);padding:40px 10px}
 </style>
 </head>
@@ -85,7 +86,7 @@ const idb=(()=>{
 const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}idb.set(k,v)};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let items=ld("slips",[]).map(x=>({type:"spending",...x,cat:OLD[x.cat]||(CATS[x.cat]?x.cat:"Other")}));
-let learned=ld("learned",{}),worker=null;
+let learned=ld("learned",{}),worker=null,wEng=null;
 let S={tab:"home",month:"",q:"",sum:"cat",edit:null};
 const spend=l=>l.filter(x=>x.type==="spending");
 const sumOf=l=>spend(l).reduce((s,x)=>s+(+x.amount||0),0);
@@ -154,8 +155,8 @@ function sheet(){
 function ensureMonth(){let ms=months();if(!ms.includes(curMonth()))ms=[curMonth(),...ms];if(!S.month||(S.month==="all"&&S.tab==="home"))S.month=ms[0]}
 function render(){
  ensureMonth();
- $("app").innerHTML={home,slips,summary}[S.tab]();
- const T=[["home","🏠","Home"],["slips","📄","Slips"],["add","⊕","Add"],["summary","◔","Summary"]];
+ $("app").innerHTML={home,slips,summary,ask}[S.tab]();
+ const T=[["home","🏠","Home"],["slips","📄","Slips"],["add","⊕","Add"],["summary","◔","Summary"],["ask","💬","Ask"]];
  $("nav").innerHTML=T.map(([k,i,n])=>`<button class="${S.tab===k?"on":""}" data-act="${k==="add"?"add":"tab"}" data-t="${k}"><b>${i}</b>${n}</button>`).join("");
  sheet();
 }
@@ -167,6 +168,11 @@ document.addEventListener("click",ev=>{
  else if(a==="sum"){S.sum=b.dataset.v;render()}
  else if(a==="scan")$("f").click();
  else if(a==="csv")csv();
+ else if(a==="savekey"){const v=$("akey").value.trim();if(!/^sk-ant-/.test(v)){toast("That does not look like an Anthropic API key.");return}try{localStorage.setItem("akey",v)}catch(e){}render()}
+ else if(a==="rmkey"){if(confirm("Remove the API key from this phone?")){try{localStorage.removeItem("akey")}catch(e){}chat=[];render()}}
+ else if(a==="clearchat"){chat=[];render()}
+ else if(a==="chip")sendAI(b.dataset.v)
+ else if(a==="sendai")sendAI()
  else if(a==="backup")backup();
  else if(a==="restore")$("rf").click();
  else if(a==="add"){S.edit={id:"m"+Date.now(),date:new Date().toISOString().slice(0,10),time:"",amount:"",to:"",cat:"Other",type:"spending",note:"",isNew:true};render()}
@@ -174,7 +180,7 @@ document.addEventListener("click",ev=>{
  else if(a==="close"){S.edit=null;render()}
  else if(a==="type"){readForm();S.edit.type=b.dataset.v;render()}
  else if(a==="cat"){readForm();S.edit.cat=b.dataset.v;render()}
- else if(a==="save"){readForm();const e=S.edit,{isNew,...x}=e;
+ else if(a==="save"){readForm();const e=S.edit,{isNew,...x}=e;x.manual=true;
   const i=items.findIndex(y=>y.id===x.id);i>=0?items[i]=x:items.push(x);
   if(x.to){learned[x.to]=x.cat;if(x.toTh)learned[x.toTh]=x.cat;sv("learned",learned);items.forEach(y=>{if(y.to===x.to&&y.cat==="Other"&&y.id!==x.id&&y.type==="spending")y.cat=x.cat})}
   sv("slips",items);S.edit=null;S.month=x.date.slice(0,7);render()}
@@ -185,7 +191,7 @@ document.addEventListener("input",e=>{if(e.target.id==="q"){S.q=e.target.value;c
 $("f").onchange=e=>{if(e.target.files.length)run([...e.target.files]);e.target.value=""};
 
 function catFor(n){if(learned[n])return learned[n];for(const[r,c]of RULES)if(r.test(n))return c;return "Other"}
-function clean(x){return x.replace(/\s*\((QR|PromptPay)[^)]*\)/i,"").trim().slice(0,40)}
+function clean(x){return x.replace(/\s*\((QR|PromptPay)[^)]*\)/i,"").replace(/^[^\s]{1,4}[)\]]\s+/,"").replace(/^[^A-Za-z0-9\u0E00-\u0E7F]+/,"").replace(/[\s\-\u2013\u2014_|.,:;]+$/,"").trim().slice(0,40)}
 function guessTo(t){
  let m=t.match(/(?:ไปยัง|\bTo\b)[ \t]*:?[ \t]*\n?[ \t]*([^\n]{2,40})/);
  const bad=/จำนวน|amount|ค่าธรรมเนียม|fee|รหัส|เลขที่|ref|transaction|สแกน|scan|k ?plus|kbank|ธนาคาร|bank|พร้อมเพย์|promptpay|โอนเงิน|สำเร็จ|ทำรายการ|บันทึก|memo|วันที่|บาท|baht|x{2,}|^ธ\.|^ธนาคาร|^(kbank|scb|bbl|ttb|krungsri|gsb|ktb|bay|uob|cimb|tisco|lh bank)$|^[A-Z0-9]{10,}$|^\d[\d ]{9,}[A-Z0-9 ]*$|\d{3}-\d|^(จาก|ไปยัง|from|to)$/i;
@@ -207,7 +213,7 @@ function parse(raw,f){
  if(m){let y=+m[3];if(y<100)y+=/[a-z]/i.test(m[2])?2000:2500;if(y>2400)y-=543;date=`${y}-${String(MO[m[2].toLowerCase()]).padStart(2,"0")}-${m[1].padStart(2,"0")}`;time=m[4]||""}
  else date=new Date(f.lastModified).toISOString().slice(0,10);
  const to=guessTo(t);
- return{id:f.name+"|"+f.size+"|"+f.lastModified,date,time,amount,to,cat:catFor(to),type:"spending",note:"",raw:t.slice(0,800),v:2};
+ return{id:f.name+"|"+f.size+"|"+f.lastModified,date,time,amount,to,cat:catFor(to),type:"spending",note:"",raw:t.slice(0,800),v:4};
 }
 const TH=/[\u0E00-\u0E7F]/;
 let trc=ld("tr",{});
@@ -221,7 +227,7 @@ async function tr(t){
  }catch(x){return null}
 }
 async function localize(x){
- if(!x.to||!TH.test(x.to)||x.toTh)return false;
+ if(!x.to||!TH.test(x.to)||x.toTh||!plausibleThai(x.to))return false;
  const e=await tr(x.to);if(!e)return false;
  x.toTh=x.to;x.to=e;
  x.cat=learned[x.toTh]||learned[e]||(x.cat!=="Other"?x.cat:catFor(e));
@@ -232,15 +238,25 @@ async function localizeAll(){
  for(const x of items){if(x.to&&TH.test(x.to)&&!x.toTh&&await localize(x))ch=true}
  if(ch){sv("slips",items);if(!S.edit)render()}
 }
+async function ocr(f){
+ const a=(await wEng.recognize(f)).data.text;
+ if(/Completed|Amount|Transaction ID|Verify Slip/i.test(a))return a;
+ if(!worker)worker=await Tesseract.createWorker("tha+eng");
+ return (await worker.recognize(f)).data.text;
+}
+function plausibleThai(t){
+ const th=(t.match(/[\u0E01-\u0E2E]/g)||[]).length,L=(t.match(/[A-Za-z\u0E00-\u0E7F]/g)||[]).length;
+ return th>=4&&L>0&&th/L>=0.6&&!/^\d/.test(t.trim());
+}
 async function run(files){
  toast("Starting OCR. The first run downloads Thai language data.",true);
- try{if(!worker)worker=await Tesseract.createWorker("tha+eng")}catch(e){toast("OCR could not start. Check your internet and try again.");return}
+ try{if(!wEng)wEng=await Tesseract.createWorker("eng")}catch(e){toast("OCR could not start. Check your internet and try again.");return}
  let n=0;
  for(let i=0;i<files.length;i++){
   const f=files[i],id=f.name+"|"+f.size+"|"+f.lastModified;
   toast(`Reading slip ${i+1} of ${files.length}`,true);
-  const ex=items.findIndex(x=>x.id===id);if(ex>=0&&items[ex].v===2)continue;
-  try{const r=await worker.recognize(f);const x=parse(r.data.text,f);await localize(x);if(ex>=0){x.note=items[ex].note||"";items[ex]=x}else items.push(x);n++;sv("slips",items);S.month=x.date.slice(0,7)}catch(e){}
+  const ex=items.findIndex(x=>x.id===id);if(ex>=0&&(items[ex].v===4||items[ex].manual))continue;
+  try{const x=parse(await ocr(f),f);await localize(x);if(ex>=0){x.note=items[ex].note||"";items[ex]=x}else items.push(x);n++;sv("slips",items);S.month=x.date.slice(0,7)}catch(e){}
  }
  toast(`Done. ${n} new slips added. Tap one to check it.`);render();
 }
@@ -270,12 +286,47 @@ async function safeguard(){
   }else{idb.set("slips",items);idb.set("learned",learned)}
  }catch(e){}
 }
+let chat=[],busy=false;
+const getKey=()=>{try{return localStorage.getItem("akey")||""}catch(e){return ""}};
+const md=t=>esc(t).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\n/g,"<br>");
+function ask(){
+ if(!getKey())return `<h1>Ask</h1><div class="hero"><b>Connect Claude</b><div class="mute" style="font-size:14px;margin:6px 0 12px">Ask questions about your spending in plain language. Paste your own Anthropic API key. It stays on this phone only, and each question costs a small amount on your account. Set a low spend limit on the key in the Anthropic console.</div><input id="akey" type="password" placeholder="sk-ant-..." autocomplete="off" style="width:100%;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:12px;margin-bottom:10px"><button class="save" data-act="savekey">Save key</button></div>`;
+ const chips=["How much did I spend this month?","Which category costs me the most?","Who do I pay most often?","ဒီလ အစားအသောက်ဘယ်လောက်သုံးလဲ?"];
+ return `<div class="top"><h1>Ask</h1><button class="pill" data-act="clearchat">Clear</button></div>
+ ${chat.length?"":chips.map(c=>`<button class="chip" data-act="chip" data-v="${esc(c)}">${esc(c)}</button>`).join("")}
+ ${chat.map(m=>`<div class="bub ${m.r==="user"?"me":"bot"}">${md(m.c)}</div>`).join("")}
+ ${busy?'<div class="bub bot mute">Thinking…</div>':""}
+ <div class="search" style="margin-top:14px"><input id="ai_in" placeholder="Ask about your spending"><button class="circ" data-act="sendai">↑</button></div>
+ <div class="mute" style="font-size:12px;margin-top:10px">Your slip data is sent to Anthropic to answer each question. <a data-act="rmkey" style="text-decoration:underline">Remove API key</a></div>`;
+}
+function aiContext(){
+ const sp=spend(items),mo={},cat={},mer={};
+ sp.forEach(x=>{const a=+x.amount||0,m=x.date.slice(0,7);mo[m]=(mo[m]||0)+a;const k=m+" | "+x.cat;cat[k]=(cat[k]||0)+a;const n=x.to||"Unknown";(mer[n]=mer[n]||{a:0,n:0});mer[n].a+=a;mer[n].n++});
+ const f=o=>Object.entries(o).sort().map(([k,v])=>k+": "+v.toFixed(2)).join("\n");
+ const top=Object.entries(mer).sort((a,b)=>b[1].a-a[1].a).slice(0,20).map(([k,v])=>`${k}: ${v.a.toFixed(2)} (${v.n} times)`).join("\n");
+ const rows=[...items].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,250).map(x=>[x.date,(+x.amount||0).toFixed(2),x.type,x.to,x.cat,x.note||""].join("|")).join("\n");
+ return `AGGREGATES (spending only, THB, exact)\nMonthly totals:\n${f(mo)}\nMonth | category totals:\n${f(cat)}\nTop merchants overall:\n${top}\n\nROWS (date|amount|type|merchant|category|note), newest first, max 250:\n${rows}`;
+}
+const sysPrompt=()=>`You are the assistant inside a personal expense tracker. The user lives in Thailand and amounts are Thai baht. Answer only from the data below. The AGGREGATES are exact, so use them for totals instead of adding rows yourself. If the data cannot answer the question, say so plainly. Reply in the language the user writes in (Burmese, English or Thai). Keep answers short and easy to read on a phone. Today is ${new Date().toISOString().slice(0,10)}.\n\n${aiContext()}`;
+async function sendAI(text){
+ const inp=$("ai_in");text=(text||(inp&&inp.value)||"").trim();if(!text||busy)return;
+ chat.push({r:"user",c:text});busy=true;render();
+ try{
+  let h=chat.filter(m=>!m.c.startsWith("⚠️")).slice(-12);while(h.length&&h[0].r!=="user")h.shift();
+  const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"content-type":"application/json","x-api-key":getKey(),"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},body:JSON.stringify({model:"claude-haiku-5-5",max_tokens:800,system:sysPrompt(),messages:h.map(m=>({role:m.r,content:m.c}))})});
+  const j=await r.json();
+  if(!r.ok)throw new Error(r.status===401?"The API key was rejected. Remove it and enter it again.":(j.error&&j.error.message)||("Error "+r.status));
+  chat.push({r:"assistant",c:(j.content||[]).map(b=>b.text||"").join("").trim()||"(no answer)"});
+ }catch(e){chat.push({r:"assistant",c:"⚠️ "+e.message})}
+ busy=false;render();try{scrollTo(0,document.body.scrollHeight)}catch(e){}
+}
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="ai_in"){e.preventDefault();sendAI()}});
 function csv(){
  const r=[["date","time","type","amount","merchant","category","note"],...items.map(x=>[x.date,x.time,x.type,x.amount,x.to,x.cat,x.note])];
  const c="\ufeff"+r.map(a=>a.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([c],{type:"text/csv"}));a.download="slips.csv";a.click();
 }
-items.forEach(x=>{if(x.raw&&x.v!==2){const to=guessTo(x.raw);if(to){x.to=to;x.cat=catFor(to)}x.v=2}});sv("slips",items);
+items.forEach(x=>{if(x.raw&&x.v<3){if(!x.manual){const to=guessTo(x.raw);if(to){x.to=to;delete x.toTh;x.cat=catFor(to)}}x.v=3}});sv("slips",items);
 render();localizeAll();safeguard();
 </script>
 </body>
