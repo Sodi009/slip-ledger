@@ -57,6 +57,7 @@ button,select,input{font:inherit;color:inherit}
 <div id="toast"></div>
 <div id="sheet"></div>
 <input type="file" id="f" accept="image/*" multiple hidden>
+<input type="file" id="rf" accept="application/json,.json" hidden>
 <div class="nav" id="nav"></div>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
@@ -65,7 +66,7 @@ const OLD={"စားသောက်ရေး":"Food and drinks","ခရီး�
 const RULES=[
 [/rent|เช่า|condo|คอนโด|apartment/i,"Rent and home"],
 [/7-?eleven|เซเว่น|lotus|โลตัส|big ?c|บิ๊กซี|makro|แม็คโคร|tops|cp axtra|mart|market|ตลาด|supermarket/i,"Groceries"],
-[/cafe|coffee|กาแฟ|food|kfc|mcdonald|pizza|ข้าว|ก๋วยเตี๋ยว|หมูกระทะ|bakery|restaurant|อาหาร|s&p|amazon|starbucks|ชานม|ร้านอาหาร/i,"Food and drinks"],
+[/line ?man|lineman|foodpanda|grabfood|robinhood|shopeefood|cafe|coffee|กาแฟ|food|kfc|mcdonald|pizza|ข้าว|ก๋วยเตี๋ยว|หมูกระทะ|bakery|restaurant|อาหาร|s&p|amazon|starbucks|ชานม|ร้านอาหาร/i,"Food and drinks"],
 [/grab|bolt|bts|mrt|taxi|แท็กซี่|ทางด่วน|easy ?pass|ptt|ปตท|shell|bangchak|บางจาก|fuel|น้ำมัน/i,"Transport"],
 [/hospital|โรงพยาบาล|clinic|คลินิก|pharmacy|ร้านยา|fitness|watsons|boots/i,"Health"],
 [/netflix|spotify|youtube|cinema|major|game|steam/i,"Entertainment"],
@@ -75,7 +76,13 @@ const RULES=[
 const MO={"ม.ค.":1,"ก.พ.":2,"มี.ค.":3,"เม.ย.":4,"พ.ค.":5,"มิ.ย.":6,"ก.ค.":7,"ส.ค.":8,"ก.ย.":9,"ต.ค.":10,"พ.ย.":11,"ธ.ค.":12,jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
 const $=id=>document.getElementById(id);
 const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
-const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const idb=(()=>{
+ if(typeof indexedDB==="undefined")return{get:async()=>null,set:async()=>{}};
+ const ready=new Promise(r=>{try{const o=indexedDB.open("slipdb",1);o.onupgradeneeded=()=>o.result.createObjectStore("kv");o.onsuccess=()=>r(o.result);o.onerror=()=>r(null)}catch(e){r(null)}});
+ return{get:async k=>{const d=await ready;if(!d)return null;return new Promise(r=>{try{const q=d.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}})},
+ set:async(k,v)=>{const d=await ready;if(!d)return;try{d.transaction("kv","readwrite").objectStore("kv").put(v,k)}catch(e){}}};
+})();
+const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}idb.set(k,v)};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let items=ld("slips",[]).map(x=>({type:"spending",...x,cat:OLD[x.cat]||(CATS[x.cat]?x.cat:"Other")}));
 let learned=ld("learned",{}),worker=null;
@@ -130,7 +137,7 @@ function summary(){
  const rows=Object.entries(by).sort((a,b)=>b[1].a-a[1].a);
  return `<h1>Summary</h1><div class="pills">${monthSel(true)}</div>
  <div class="seg"><button class="${S.sum==="cat"?"on":""}" data-act="sum" data-v="cat">Categories</button><button class="${S.sum==="mer"?"on":""}" data-act="sum" data-v="mer">Merchants</button></div>
- ${rows.map(([k,v])=>`<div class="ent" style="align-items:flex-start;cursor:default">${ico(v.c)}<span class="m"><b>${esc(k)}</b><span>${v.n} ${v.n>1?"entries":"entry"} · ${(v.a/tot*100).toFixed(1)}%</span><div class="prog"><i style="width:${v.a/tot*100}%;background:${CATS[v.c][1]}"></i></div></span><span class="amt">${money(v.a)}</span></div>`).join("")||'<div class="empty">No spending in this period.</div>'}`;
+ ${rows.map(([k,v])=>`<div class="ent" style="align-items:flex-start;cursor:default">${ico(v.c)}<span class="m"><b>${esc(k)}</b><span>${v.n} ${v.n>1?"entries":"entry"} · ${(v.a/tot*100).toFixed(1)}%</span><div class="prog"><i style="width:${v.a/tot*100}%;background:${CATS[v.c][1]}"></i></div></span><span class="amt">${money(v.a)}</span></div>`).join("")||'<div class="empty">No spending in this period.</div>'}${dataCard()}`;
 }
 function sheet(){
  const e=S.edit;if(!e){$("sheet").style.display="none";return}
@@ -138,7 +145,7 @@ function sheet(){
  $("sheet").innerHTML=`<div class="in"><div class="top" style="justify-content:flex-start;gap:12px"><button class="circ" style="background:var(--field)" data-act="close">‹</button><h1 style="margin:0;font-size:26px">Review transaction</h1></div>
  <div class="seg">${["spending","income","transfer"].map(t=>`<button class="${e.type===t?"on":""}" data-act="type" data-v="${t}">${t[0].toUpperCase()+t.slice(1)}</button>`).join("")}</div>
  <b>Category</b><div class="grid">${Object.keys(CATS).map(c=>`<button class="${e.cat===c?"sel":""}" data-act="cat" data-v="${esc(c)}">${ico(c)}<span>${c==="Other"?"More":c}</span></button>`).join("")}</div>
- <label class="fld"><span>Merchant</span><input id="e_to" value="${esc(e.to)}"></label>
+ <label class="fld"><span>Merchant</span><input id="e_to" value="${esc(e.to)}">${e.toTh?`<div class="mute" style="font-size:13px;margin-top:4px">Thai: ${esc(e.toTh)}</div>`:""}</label>
  <label class="fld"><span>Date</span><input id="e_date" type="date" value="${e.date}"></label>
  <label class="fld"><span>Note</span><input id="e_note" value="${esc(e.note)}"></label>
  <label class="fld amount"><span>Amount</span><input id="e_amt" type="number" step="0.01" inputmode="decimal" value="${e.amount||""}" placeholder="฿ 0.00"></label>
@@ -160,6 +167,8 @@ document.addEventListener("click",ev=>{
  else if(a==="sum"){S.sum=b.dataset.v;render()}
  else if(a==="scan")$("f").click();
  else if(a==="csv")csv();
+ else if(a==="backup")backup();
+ else if(a==="restore")$("rf").click();
  else if(a==="add"){S.edit={id:"m"+Date.now(),date:new Date().toISOString().slice(0,10),time:"",amount:"",to:"",cat:"Other",type:"spending",note:"",isNew:true};render()}
  else if(a==="edit"){S.edit={...items.find(x=>x.id===b.dataset.id)};render()}
  else if(a==="close"){S.edit=null;render()}
@@ -167,7 +176,7 @@ document.addEventListener("click",ev=>{
  else if(a==="cat"){readForm();S.edit.cat=b.dataset.v;render()}
  else if(a==="save"){readForm();const e=S.edit,{isNew,...x}=e;
   const i=items.findIndex(y=>y.id===x.id);i>=0?items[i]=x:items.push(x);
-  if(x.to){learned[x.to]=x.cat;sv("learned",learned);items.forEach(y=>{if(y.to===x.to&&y.cat==="Other"&&y.id!==x.id&&y.type==="spending")y.cat=x.cat})}
+  if(x.to){learned[x.to]=x.cat;if(x.toTh)learned[x.toTh]=x.cat;sv("learned",learned);items.forEach(y=>{if(y.to===x.to&&y.cat==="Other"&&y.id!==x.id&&y.type==="spending")y.cat=x.cat})}
   sv("slips",items);S.edit=null;S.month=x.date.slice(0,7);render()}
  else if(a==="del"){if(confirm("Delete this entry?")){items=items.filter(x=>x.id!==S.edit.id);sv("slips",items);S.edit=null;render()}}
 });
@@ -176,28 +185,52 @@ document.addEventListener("input",e=>{if(e.target.id==="q"){S.q=e.target.value;c
 $("f").onchange=e=>{if(e.target.files.length)run([...e.target.files]);e.target.value=""};
 
 function catFor(n){if(learned[n])return learned[n];for(const[r,c]of RULES)if(r.test(n))return c;return "Other"}
+function clean(x){return x.replace(/\s*\((QR|PromptPay)[^)]*\)/i,"").trim().slice(0,40)}
 function guessTo(t){
  let m=t.match(/(?:ไปยัง|\bTo\b)[ \t]*:?[ \t]*\n?[ \t]*([^\n]{2,40})/);
- const bad=/จำนวน|amount|ค่าธรรมเนียม|fee|รหัส|เลขที่|ref|transaction|สแกน|scan|k ?plus|kbank|ธนาคาร|bank|พร้อมเพย์|promptpay|โอนเงิน|สำเร็จ|ทำรายการ|บันทึก|memo|วันที่|บาท|baht|x{2,}|ธ\.|กสิกร|ไทยพาณิชย์|กรุงเทพ|กรุงไทย|กรุงศรี|ออมสิน|ทหารไทย|ttb|scb|bbl|krungsri|\bgsb\b|\d{3}-\d|^(จาก|ไปยัง|from|to)$/i;
+ const bad=/จำนวน|amount|ค่าธรรมเนียม|fee|รหัส|เลขที่|ref|transaction|สแกน|scan|k ?plus|kbank|ธนาคาร|bank|พร้อมเพย์|promptpay|โอนเงิน|สำเร็จ|ทำรายการ|บันทึก|memo|วันที่|บาท|baht|x{2,}|^ธ\.|^ธนาคาร|^(kbank|scb|bbl|ttb|krungsri|gsb|ktb|bay|uob|cimb|tisco|lh bank)$|^[A-Z0-9]{10,}$|^\d[\d ]{9,}[A-Z0-9 ]*$|\d{3}-\d|^(จาก|ไปยัง|from|to)$/i;
  const dt=/\d{1,2}:\d{2}|ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\./;
  const L=t.split(/\n/).map(x=>x.trim()).filter(Boolean);
  let a=L.findIndex(x=>dt.test(x)),b=L.findIndex(x=>/จำนวน|amount/i.test(x));
  if(a<0)a=-1;if(b<0)b=L.length;
  const c=L.slice(a+1,b).filter(x=>!bad.test(x)&&!dt.test(x)&&(x.match(/[A-Za-z\u0E00-\u0E7F]/g)||[]).length>=2);
- if(c.length>=2)return c[1].slice(0,40);
+ if(c.length>=2)return clean(c[1]);
  if(m&&!bad.test(m[1]))return m[1].trim();
- return c.length?c[c.length-1].slice(0,40):"";
+ return c.length?clean(c[c.length-1]):"";
 }
 function parse(raw,f){
  const t=raw.replace(/([\u0E00-\u0E7F])[ \t]+(?=[\u0E00-\u0E7F.])/g,"$1");
- let amount=0,m=t.match(/(?:จำนวน|Amount)[^\d\n]{0,12}([\d,]+\.\d{2})/i)||t.match(/([\d,]{1,9}\.\d{2})/);
+ let amount=0,m=t.match(/(?:จำนวน|Amount)[^\d]{0,14}([\d,]+\.\d{2})/i)||t.match(/([\d,]{1,9}\.\d{2})/);
  if(m)amount=parseFloat(m[1].replace(/,/g,""));
  let date="",time="";
  m=t.match(/(\d{1,2})\s*(ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\.|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*(\d{2,4})\D{0,4}(\d{1,2}:\d{2})?/i);
  if(m){let y=+m[3];if(y<100)y+=/[a-z]/i.test(m[2])?2000:2500;if(y>2400)y-=543;date=`${y}-${String(MO[m[2].toLowerCase()]).padStart(2,"0")}-${m[1].padStart(2,"0")}`;time=m[4]||""}
  else date=new Date(f.lastModified).toISOString().slice(0,10);
  const to=guessTo(t);
- return{id:f.name+"|"+f.size+"|"+f.lastModified,date,time,amount,to,cat:catFor(to),type:"spending",note:"",raw:t.slice(0,800)};
+ return{id:f.name+"|"+f.size+"|"+f.lastModified,date,time,amount,to,cat:catFor(to),type:"spending",note:"",raw:t.slice(0,800),v:2};
+}
+const TH=/[\u0E00-\u0E7F]/;
+let trc=ld("tr",{});
+async function tr(t){
+ if(trc[t])return trc[t];
+ try{
+  const r=await fetch("https://api.mymemory.translated.net/get?langpair=th|en&q="+encodeURIComponent(t));
+  const j=await r.json(),e=(j.responseData&&j.responseData.translatedText||"").trim();
+  if(!e||TH.test(e)||/MYMEMORY|QUERY LENGTH|INVALID/i.test(e))return null;
+  trc[t]=e;sv("tr",trc);return e;
+ }catch(x){return null}
+}
+async function localize(x){
+ if(!x.to||!TH.test(x.to)||x.toTh)return false;
+ const e=await tr(x.to);if(!e)return false;
+ x.toTh=x.to;x.to=e;
+ x.cat=learned[x.toTh]||learned[e]||(x.cat!=="Other"?x.cat:catFor(e));
+ return true;
+}
+async function localizeAll(){
+ let ch=false;
+ for(const x of items){if(x.to&&TH.test(x.to)&&!x.toTh&&await localize(x))ch=true}
+ if(ch){sv("slips",items);if(!S.edit)render()}
 }
 async function run(files){
  toast("Starting OCR. The first run downloads Thai language data.",true);
@@ -206,17 +239,44 @@ async function run(files){
  for(let i=0;i<files.length;i++){
   const f=files[i],id=f.name+"|"+f.size+"|"+f.lastModified;
   toast(`Reading slip ${i+1} of ${files.length}`,true);
-  const ex=items.findIndex(x=>x.id===id);if(ex>=0&&items[ex].raw)continue;
-  try{const r=await worker.recognize(f);const x=parse(r.data.text,f);if(ex>=0){x.note=items[ex].note||"";items[ex]=x}else items.push(x);n++;sv("slips",items);S.month=x.date.slice(0,7)}catch(e){}
+  const ex=items.findIndex(x=>x.id===id);if(ex>=0&&items[ex].v===2)continue;
+  try{const r=await worker.recognize(f);const x=parse(r.data.text,f);await localize(x);if(ex>=0){x.note=items[ex].note||"";items[ex]=x}else items.push(x);n++;sv("slips",items);S.month=x.date.slice(0,7)}catch(e){}
  }
  toast(`Done. ${n} new slips added. Tap one to check it.`);render();
+}
+const dataCard=()=>{let lb="never";try{lb=localStorage.getItem("lastBackup")||"never"}catch(e){}
+ return `<div class="hero" style="margin-top:26px"><b>Your data</b><div class="mute" style="font-size:14px;margin:4px 0 12px">${items.length} slips saved on this phone<br>Protected storage: ${S.persist?"on":"not guaranteed"}<br>Last backup: ${lb}</div><div style="display:flex;gap:8px"><button class="pill" data-act="backup">Backup</button><button class="pill" data-act="restore">Restore</button></div></div>`};
+function backup(){
+ const d={app:"slip-ledger",slips:items,learned,tr:trc,at:new Date().toISOString()};
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:"application/json"}));
+ a.download="slip-ledger-backup-"+d.at.slice(0,10)+".json";a.click();
+ try{localStorage.setItem("lastBackup",d.at.slice(0,10))}catch(e){}render();
+}
+$("rf").onchange=async e=>{
+ const f=e.target.files[0];e.target.value="";if(!f)return;
+ try{
+  const d=JSON.parse(await f.text()),arr=Array.isArray(d)?d:d.slips;if(!Array.isArray(arr))throw 0;
+  let n=0;arr.forEach(x=>{if(x&&x.id&&x.date&&!items.some(y=>y.id===x.id)){items.push({type:"spending",...x});n++}});
+  Object.assign(learned,d.learned||{});Object.assign(trc,d.tr||{});
+  sv("slips",items);sv("learned",learned);sv("tr",trc);toast(`Restored ${n} slips.`);render();
+ }catch(x){toast("That file could not be read.")}
+};
+async function safeguard(){
+ try{navigator.storage.persist().then(o=>{S.persist=o;if(S.tab==="summary"&&!S.edit)render()})}catch(e){}
+ try{
+  if(!items.length){
+   const b=await idb.get("slips");
+   if(b&&b.length){items=b;learned=(await idb.get("learned"))||learned;trc=(await idb.get("tr"))||trc;sv("slips",items);sv("learned",learned);sv("tr",trc);if(!S.edit)render();toast("Your saved slips were restored.")}
+  }else{idb.set("slips",items);idb.set("learned",learned)}
+ }catch(e){}
 }
 function csv(){
  const r=[["date","time","type","amount","merchant","category","note"],...items.map(x=>[x.date,x.time,x.type,x.amount,x.to,x.cat,x.note])];
  const c="\ufeff"+r.map(a=>a.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([c],{type:"text/csv"}));a.download="slips.csv";a.click();
 }
-render();
+items.forEach(x=>{if(x.raw&&x.v!==2){const to=guessTo(x.raw);if(to){x.to=to;x.cat=catFor(to)}x.v=2}});sv("slips",items);
+render();localizeAll();safeguard();
 </script>
 </body>
 </html>
