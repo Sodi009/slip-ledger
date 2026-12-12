@@ -73,7 +73,7 @@ const RULES=[
 [/netflix|spotify|youtube|cinema|major|game|steam/i,"Entertainment"],
 [/\b(true|ais|dtac|mea|pea|internet|google|apple|bill)\b|ทรู|เอไอเอส|การไฟฟ้า|ประปา|บิล/i,"Bills and utilities"],
 [/shopee|lazada|central|robinson|shop|ร้านค้า|uniqlo|ikea/i,"Shopping"],
-[/^(นาย|นาง|นางสาว|น\.ส\.|mr|ms|mrs)\b/i,"Family and friends"]];
+[/^(นาย|นาง|นางสาว|น\.ส\.)|^(mr|ms|mrs)\b/i,"Family and friends"]];
 const MO={"ม.ค.":1,"ก.พ.":2,"มี.ค.":3,"เม.ย.":4,"พ.ค.":5,"มิ.ย.":6,"ก.ค.":7,"ส.ค.":8,"ก.ย.":9,"ต.ค.":10,"พ.ย.":11,"ธ.ค.":12,jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
 const $=id=>document.getElementById(id);
 const ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
@@ -150,7 +150,7 @@ function sheet(){
  <label class="fld"><span>Date</span><input id="e_date" type="date" value="${e.date}"></label>
  <label class="fld"><span>Note</span><input id="e_note" value="${esc(e.note)}"></label>
  <label class="fld amount"><span>Amount</span><input id="e_amt" type="number" step="0.01" inputmode="decimal" value="${e.amount||""}" placeholder="฿ 0.00"></label>
- ${e.raw?`<details class="mute" style="margin:10px 0"><summary>OCR text</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(e.raw)}</pre></details>`:""}<button class="save" data-act="save">Save changes</button>${e.isNew?"":'<button class="del" data-act="del">Delete entry</button>'}</div>`;
+ ${e.raw?`<details class="mute" style="margin:10px 0"><summary>OCR text</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(e.raw)}</pre></details>`:""}${e.raw?`<button class="pill" style="margin:6px 0" data-act="redetect">Re-detect name from slip text</button>`:""}<button class="save" data-act="save">Save changes</button>${e.isNew?"":'<button class="del" data-act="del">Delete entry</button>'}</div>`;
 }
 function ensureMonth(){let ms=months();if(!ms.includes(curMonth()))ms=[curMonth(),...ms];if(!S.month||(S.month==="all"&&S.tab==="home"))S.month=ms[0]}
 function render(){
@@ -177,6 +177,7 @@ document.addEventListener("click",ev=>{
  else if(a==="restore")$("rf").click();
  else if(a==="add"){S.edit={id:"m"+Date.now(),date:new Date().toISOString().slice(0,10),time:"",amount:"",to:"",cat:"Other",type:"spending",note:"",isNew:true};render()}
  else if(a==="edit"){S.edit={...items.find(x=>x.id===b.dataset.id)};render()}
+ else if(a==="redetect"){readForm();const t=guessTo(S.edit.raw);if(t){S.edit.to=t;delete S.edit.toTh;S.edit.cat=catFor(t)}else toast("No name found in the slip text.");render()}
  else if(a==="close"){S.edit=null;render()}
  else if(a==="type"){readForm();S.edit.type=b.dataset.v;render()}
  else if(a==="cat"){readForm();S.edit.cat=b.dataset.v;render()}
@@ -191,18 +192,29 @@ document.addEventListener("input",e=>{if(e.target.id==="q"){S.q=e.target.value;c
 $("f").onchange=e=>{if(e.target.files.length)run([...e.target.files]);e.target.value=""};
 
 function catFor(n){if(learned[n])return learned[n];for(const[r,c]of RULES)if(r.test(n))return c;return "Other"}
-function clean(x){return x.replace(/\s*\((QR|PromptPay)[^)]*\)/i,"").replace(/^[^\s]{1,4}[)\]]\s+/,"").replace(/^[^A-Za-z0-9\u0E00-\u0E7F]+/,"").replace(/[\s\-\u2013\u2014_|.,:;]+$/,"").trim().slice(0,40)}
+function clean(x){
+ x=x.replace(/\s*\((QR|PromptPay)[^)]*\)/i,"").replace(/^[^\s]{1,4}[)\]]\s+/,"").replace(/^[^A-Za-z0-9\u0E00-\u0E7F]+/,"");
+ if((x.match(/[A-Za-z]/g)||[]).length>=3){x=x.replace(/^\d{1,2}\s+(?=[A-Za-z])/,"");let p;do{p=x;x=x.replace(/\s+[\d\u0E00-\u0E7F]+$/,"")}while(x!==p)}
+ return x.replace(/[\s\-\u2013\u2014_|.,:;]+$/,"").trim().slice(0,40);
+}
 function guessTo(t){
- let m=t.match(/(?:ไปยัง|\bTo\b)[ \t]*:?[ \t]*\n?[ \t]*([^\n]{2,40})/);
- const bad=/จำนวน|amount|ค่าธรรมเนียม|fee|รหัส|เลขที่|ref|transaction|สแกน|scan|k ?plus|kbank|ธนาคาร|bank|พร้อมเพย์|promptpay|โอนเงิน|สำเร็จ|ทำรายการ|บันทึก|memo|วันที่|บาท|baht|x{2,}|^ธ\.|^ธนาคาร|^(kbank|scb|bbl|ttb|krungsri|gsb|ktb|bay|uob|cimb|tisco|lh bank)$|^[A-Z0-9]{10,}$|^\d[\d ]{9,}[A-Z0-9 ]*$|\d{3}-\d|^(จาก|ไปยัง|from|to)$/i;
+ const bad=/จำนวน|amount|ค่าธรรมเนียม|fee|รหัส|เลขที่|ref|transaction|สแกน|scan|k ?plus|kbank|ธนาคาร|bank|พร้อมเพย์|promptpay|โอนเงิน|สำเร็จ|completed|ทำรายการ|บันทึก|memo|วันที่|บาท|baht|x{2,}|^ธ\.|^ธนาคาร|^(kbank|scb|bbl|ttb|krungsri|gsb|ktb|bay|uob|cimb|tisco|lh bank)$|^[A-Z0-9]{10,}$|^\d[\d ]{9,}[A-Z0-9 ]*$|\d{3}-\d|^(จาก|ไปยัง|from|to)$/i;
  const dt=/\d{1,2}:\d{2}|ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\./;
+ const acct=/x{2,}\s*[-\u2013]\s*[x\d]\s*[-\u2013]\s*x?[\s\d]{3,6}/i;
+ const ok=x=>!bad.test(x)&&!dt.test(x)&&(x.match(/[A-Za-z\u0E00-\u0E7F]/g)||[]).length>=2;
  const L=t.split(/\n/).map(x=>x.trim()).filter(Boolean);
  let a=L.findIndex(x=>dt.test(x)),b=L.findIndex(x=>/จำนวน|amount/i.test(x));
- if(a<0)a=-1;if(b<0)b=L.length;
- const c=L.slice(a+1,b).filter(x=>!bad.test(x)&&!dt.test(x)&&(x.match(/[A-Za-z\u0E00-\u0E7F]/g)||[]).length>=2);
+ if(b<0)b=L.length;
+ const seg=L.slice(a+1,b),k=seg.findIndex(x=>acct.test(x));
+ const isBank=x=>x.length<=30&&(/^(k ?bank|scb|bbl|ttb|krungsri|gsb|ktb|bay|uob|cimb|tisco|lh bank)\b/i.test(x)||/^(ธ\.|ธนาคาร)/.test(x));
+ const banks=[];seg.forEach((x,i)=>{if(isBank(x))banks.push(i)});
+ if(banks.length>=2){for(let i=banks[1]-1;i>banks[0];i--){if(ok(seg[i]))return clean(seg[i])}}
+ if(k>=0){const r=seg.slice(k+1).filter(ok);return r.length?clean(r[0]):""}
+ const c=seg.filter(ok);
  if(c.length>=2)return clean(c[1]);
- if(m&&!bad.test(m[1]))return m[1].trim();
- return c.length?clean(c[c.length-1]):"";
+ const m=t.match(/(?:ไปยัง|\bTo\b)[ \t]*:?[ \t]*\n?[ \t]*([^\n]{2,40})/);
+ if(m&&ok(m[1]))return clean(m[1]);
+ return "";
 }
 function parse(raw,f){
  const t=raw.replace(/([\u0E00-\u0E7F])[ \t]+(?=[\u0E00-\u0E7F.])/g,"$1");
@@ -213,7 +225,7 @@ function parse(raw,f){
  if(m){let y=+m[3];if(y<100)y+=/[a-z]/i.test(m[2])?2000:2500;if(y>2400)y-=543;date=`${y}-${String(MO[m[2].toLowerCase()]).padStart(2,"0")}-${m[1].padStart(2,"0")}`;time=m[4]||""}
  else date=new Date(f.lastModified).toISOString().slice(0,10);
  const to=guessTo(t);
- return{id:f.name+"|"+f.size+"|"+f.lastModified,date,time,amount,to,cat:catFor(to),type:"spending",note:"",raw:t.slice(0,800),v:4};
+ return{id:f.name+"|"+f.size+"|"+f.lastModified,date,time,amount,to,cat:catFor(to),type:"spending",note:"",raw:t.slice(0,800),v:5,g:5};
 }
 const TH=/[\u0E00-\u0E7F]/;
 let trc=ld("tr",{});
@@ -240,7 +252,7 @@ async function localizeAll(){
 }
 async function ocr(f){
  const a=(await wEng.recognize(f)).data.text;
- if(/Completed|Amount|Transaction ID|Verify Slip/i.test(a))return a;
+ if(/Complet|Amount|Transaction|Verify|Baht|Fee:/i.test(a))return a;
  if(!worker)worker=await Tesseract.createWorker("tha+eng");
  return (await worker.recognize(f)).data.text;
 }
@@ -251,14 +263,14 @@ function plausibleThai(t){
 async function run(files){
  toast("Starting OCR. The first run downloads Thai language data.",true);
  try{if(!wEng)wEng=await Tesseract.createWorker("eng")}catch(e){toast("OCR could not start. Check your internet and try again.");return}
- let n=0;
+ let n=0,bad=0;
  for(let i=0;i<files.length;i++){
   const f=files[i],id=f.name+"|"+f.size+"|"+f.lastModified;
   toast(`Reading slip ${i+1} of ${files.length}`,true);
-  const ex=items.findIndex(x=>x.id===id);if(ex>=0&&(items[ex].v===4||items[ex].manual))continue;
-  try{const x=parse(await ocr(f),f);await localize(x);if(ex>=0){x.note=items[ex].note||"";items[ex]=x}else items.push(x);n++;sv("slips",items);S.month=x.date.slice(0,7)}catch(e){}
+  const ex=items.findIndex(x=>x.id===id);if(ex>=0&&(items[ex].v===5||items[ex].manual))continue;
+  try{const x=parse(await ocr(f),f);if(!(x.amount>0)){bad++;continue}await localize(x);if(ex>=0){x.note=items[ex].note||"";items[ex]=x}else items.push(x);n++;sv("slips",items);S.month=x.date.slice(0,7)}catch(e){}
  }
- toast(`Done. ${n} new slips added. Tap one to check it.`);render();
+ toast(`Done. ${n} added.${bad?` ${bad} could not be read (no amount found).`:""} Tap a slip to check it.`);render();
 }
 const dataCard=()=>{let lb="never";try{lb=localStorage.getItem("lastBackup")||"never"}catch(e){}
  return `<div class="hero" style="margin-top:26px"><b>Your data</b><div class="mute" style="font-size:14px;margin:4px 0 12px">${items.length} slips saved on this phone<br>Protected storage: ${S.persist?"on":"not guaranteed"}<br>Last backup: ${lb}</div><div style="display:flex;gap:8px"><button class="pill" data-act="backup">Backup</button><button class="pill" data-act="restore">Restore</button></div></div>`};
@@ -326,7 +338,7 @@ function csv(){
  const c="\ufeff"+r.map(a=>a.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([c],{type:"text/csv"}));a.download="slips.csv";a.click();
 }
-items.forEach(x=>{if(x.raw&&x.v<3){if(!x.manual){const to=guessTo(x.raw);if(to){x.to=to;delete x.toTh;x.cat=catFor(to)}}x.v=3}});sv("slips",items);
+items.forEach(x=>{if(x.raw&&x.g!==5){if(!x.manual){const to=guessTo(x.raw);if(to!==x.to&&to!==x.toTh){x.to=to;delete x.toTh;x.cat=catFor(to)}}x.g=5}});sv("slips",items);
 render();localizeAll();safeguard();
 </script>
 </body>
